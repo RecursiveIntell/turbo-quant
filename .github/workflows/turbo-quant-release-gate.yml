@@ -1,12 +1,22 @@
 name: turbo-quant release gate
 
 on:
-  # MSI CI: manual dispatch only. Previous triggers: push
   workflow_dispatch:
+  push:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'README.md'
+      - 'src/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'benches/**'
+      - 'scripts/tq_*.py'
+      - 'docs/release/**'
 
 jobs:
   release-gate:
-    runs-on: msi
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
