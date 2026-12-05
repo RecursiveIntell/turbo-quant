@@ -14,11 +14,16 @@ jobs:
           components: rustfmt, clippy
       - name: Install cargo-semver-checks
         run: cargo install cargo-semver-checks --locked
+      - name: Read crate version
+        id: version
+        # The gate checks Cargo.toml against --version; read it rather than
+        # hard-coding a release that has since moved on.
+        run: echo "version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')" >> "$GITHUB_OUTPUT"
       - name: Run turbo-quant release gate
-        run: python3 scripts/tq_release_gate.py --version 0.2.0 --skip-harness
+        run: python3 scripts/tq_release_gate.py --version "${{ steps.version.outputs.version }}" --skip-harness
       - name: Upload release evidence
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: turbo-quant-release-evidence
-          path: docs/release-evidence/v0.2.0/
+          path: docs/release-evidence/${{ steps.version.outputs.version }}/
