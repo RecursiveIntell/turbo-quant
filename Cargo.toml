@@ -1,4 +1,6 @@
 [package]
+# This snapshot is retained for reproducibility. Releases come from Libraries.
+publish = false
 name = "turbo-quant"
 version = "0.2.3"
 edition = "2021"

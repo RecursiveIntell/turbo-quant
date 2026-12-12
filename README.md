@@ -1,5 +1,9 @@
 # turbo-quant
 
+> **Source snapshot** · [Active development and releases](https://github.com/RecursiveIntell/Libraries/tree/main/turbo-quant) · [Report an issue](https://github.com/RecursiveIntell/Libraries/issues)
+>
+> This checkout preserves the 0.2.3 implementation, including the native kernels. Pin the registry version when reproducing results. The workspace has a different version and source history.
+
 <!-- last-verified: 2026-08-20 -->
 
 Experimental Rust codecs for derived vector-compression sidecars: PolarQuant, TurboQuant, QJL sketches, packed wire formats, candidate search, exact-rerank receipts, and KV-cache shadow experiments.
