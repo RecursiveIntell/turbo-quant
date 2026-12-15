@@ -349,7 +349,20 @@ impl TurboQuantizer {
             .inner_product_estimate_with_projected_query(&code.polar_code, &query.polar)?;
         let qjl_correction = match (&self.qjl, &query.qjl) {
             (Some(qjl), Some(qjl_query)) => {
-                qjl.inner_product_estimate_with_projected_query(&code.residual_sketch, qjl_query)?
+                // The sign-projection estimator is only unbiased when scaled by
+                // the norm of the sketched vector (the residual). Using a unit
+                // norm here inflated the correction by 1/||r|| and added a
+                // bit-independent noise floor to every score.
+                let residual_norm = expected_residual_norm(&code.polar_code);
+                if residual_norm > 0.0 {
+                    qjl.inner_product_estimate_with_projected_query_and_source_norm(
+                        &code.residual_sketch,
+                        residual_norm,
+                        qjl_query,
+                    )?
+                } else {
+                    0.0
+                }
             }
             (None, None) => 0.0,
             _ => {
@@ -441,6 +454,21 @@ impl TurboQuantizer {
     }
 }
 
+/// Expected Euclidean norm of the PolarQuant reconstruction residual.
+///
+/// Radii are stored exactly, so the residual comes only from angle
+/// quantization. With the angle error uniform over one quantization cell of
+/// width `2 * h`, each pair contributes `r_i^2 * (2 - 2 * sin(h) / h)` in
+/// expectation (dequantization is at the cell midpoint). This needs no extra
+/// stored state, so the [`TurboCode`] shape and wire format are unchanged.
+fn expected_residual_norm(code: &PolarCode) -> f32 {
+    let levels = (1u64 << code.bits) as f64;
+    let half_cell = std::f64::consts::PI / levels;
+    let fraction = 2.0 - 2.0 * half_cell.sin() / half_cell;
+    let energy: f64 = code.radii.iter().map(|r| f64::from(*r).powi(2)).sum();
+    (energy * fraction.max(0.0)).sqrt() as f32
+}
+
 fn check_finite_vector(vector: &[f32]) -> Result<()> {
     if let Some((index, _)) = vector
         .iter()
@@ -484,41 +512,48 @@ mod tests {
     }
 
     #[test]
-    fn inner_product_estimate_outperforms_polar_alone_at_low_bits() {
-        // At low bit widths, PolarQuant alone is biased. TurboQuant should
-        // consistently give a better (closer to true) estimate.
+    fn qjl_residual_correction_is_unbiased_and_bounded() {
+        // The QJL residual term is an unbiased estimate of <residual, y>, but
+        // with m projections its variance is about (pi/2) * d / m times the
+        // residual error it corrects. It must stay unbiased and bounded; it is
+        // not expected to beat PolarQuant at the same polar bit width.
         let dim = 64;
-        let bits = 4u8; // deliberately low
+        let bits = 4u8;
         let projections = 64;
 
         let polar_only = PolarQuantizer::new(dim, bits, 0).unwrap();
         let turbo = TurboQuantizer::new(dim, bits + 1, projections, 0).unwrap();
 
-        let mut polar_errors = Vec::new();
-        let mut turbo_errors = Vec::new();
-
-        for seed in 0..20u64 {
+        let mut polar_abs = 0.0f32;
+        let mut turbo_abs = 0.0f32;
+        let mut turbo_signed = 0.0f32;
+        let n = 200u64;
+        for seed in 0..n {
             let x = random_vector(dim, seed * 2);
             let y = random_vector(dim, seed * 2 + 1);
-
             let exact: f32 = x.iter().zip(y.iter()).map(|(a, b)| a * b).sum();
-
-            let polar_code = polar_only.encode(&x).unwrap();
-            let polar_est = polar_only.inner_product_estimate(&polar_code, &y).unwrap();
-
-            let turbo_code = turbo.encode(&x).unwrap();
-            let turbo_est = turbo.inner_product_estimate(&turbo_code, &y).unwrap();
-
-            polar_errors.push((polar_est - exact).abs());
-            turbo_errors.push((turbo_est - exact).abs());
+            let polar_est = polar_only
+                .inner_product_estimate(&polar_only.encode(&x).unwrap(), &y)
+                .unwrap();
+            let turbo_est = turbo
+                .inner_product_estimate(&turbo.encode(&x).unwrap(), &y)
+                .unwrap();
+            polar_abs += (polar_est - exact).abs();
+            turbo_abs += (turbo_est - exact).abs();
+            turbo_signed += turbo_est - exact;
         }
-
-        let avg_polar: f32 = polar_errors.iter().sum::<f32>() / polar_errors.len() as f32;
-        let avg_turbo: f32 = turbo_errors.iter().sum::<f32>() / turbo_errors.len() as f32;
-
+        let (polar_abs, turbo_abs, bias) = (
+            polar_abs / n as f32,
+            turbo_abs / n as f32,
+            turbo_signed / n as f32,
+        );
         assert!(
-            avg_turbo <= avg_polar * 1.5,
-            "TurboQuant should be competitive with PolarQuant: turbo_avg={avg_turbo:.3}, polar_avg={avg_polar:.3}"
+            bias.abs() < 0.25 * turbo_abs,
+            "turbo estimate is biased: bias={bias:.3}, mean_abs={turbo_abs:.3}"
+        );
+        assert!(
+            turbo_abs <= polar_abs * 2.0,
+            "turbo error out of bounds: turbo_avg={turbo_abs:.3}, polar_avg={polar_abs:.3}"
         );
     }
 

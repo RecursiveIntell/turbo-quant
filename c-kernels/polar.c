@@ -32,10 +32,12 @@ void tq_polar_encode_pair(float a, float b, uint8_t bits,
 
 /* Dequantize angle index back to angle value.
  * Matches Rust dequantize_angle exactly:
- *   (idx / levels) * 2*PI - PI     ∈ [−π, π)
+ *   ((idx + 0.5) / levels) * 2*PI - PI   (cell midpoint)
  */
 float tq_polar_dequantize_angle(uint16_t angle_index, uint8_t bits) {
     uint32_t levels = (uint32_t)1 << bits;
-    float idx = (float)angle_index;
+    /* Reconstruct at the cell midpoint: encoding floors, so the lower cell
+     * edge would bias every reconstructed angle by half a cell. */
+    float idx = (float)angle_index + 0.5f;
     return (idx / (float)levels) * 2.0f * (float)M_PI - (float)M_PI;
 }

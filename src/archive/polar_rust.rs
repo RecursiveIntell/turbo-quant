@@ -31,7 +31,7 @@ fn encode_pair_rust_archived(a: f32, b: f32, bits: u8) -> (f32, u16) {
 fn dequantize_angle_rust_archived(angle_index: u16, bits: u8) -> f32 {
     let levels = 1u32 << bits;
     let idx = angle_index as f32;
-    (idx / levels as f32) * (2.0 * PI) - PI
+    ((idx + 0.5) / levels as f32) * (2.0 * PI) - PI
 }
 
 /// Archived: encode hot path — rotate, then encode each pair.
